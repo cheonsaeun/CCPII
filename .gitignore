@@ -1,0 +1,35 @@
+# Android/Gradle 생성물
+.gradle/
+.kotlin/
+.idea/
+build/
+*.iml
+*.apk
+*.aab
+.externalNativeBuild/
+.cxx/
+captures/
+
+# 개인 개발 설정, 자격 증명과 로컬 데이터
+local.properties
+secrets/*
+!secrets/*.example
+.env
+.env.*
+!.env.example
+.local/
+*.db
+*.db-wal
+*.db-shm
+*.jks
+*.keystore
+
+# SDK 배포물과 생성된 보고서
+*.aar
+*.img
+*.zip
+vconsole.html
+docs/e2e/*.html
+docs/screenshots/*.png
+__pycache__/
+.DS_Store
