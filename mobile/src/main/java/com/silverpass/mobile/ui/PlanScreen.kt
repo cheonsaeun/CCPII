@@ -1,5 +1,7 @@
 package com.silverpass.mobile.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +44,7 @@ import com.silverpass.core.ui.SourceTag
 import com.silverpass.core.ui.Sp
 import com.silverpass.core.ui.Title
 import com.silverpass.mobile.BuildConfig
+import com.silverpass.mobile.CurrentLocation
 import com.silverpass.mobile.DemoPlace
 import com.silverpass.mobile.Dialog
 import com.silverpass.mobile.MobileViewModel
@@ -52,6 +56,25 @@ import kotlin.math.cos
 
 @Composable
 fun PlanScreen(s: UiState, vm: MobileViewModel) {
+    val context = LocalContext.current
+    var pendingLocationField by rememberSaveable { mutableStateOf<PlanField?>(null) }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val field = pendingLocationField
+        pendingLocationField = null
+        if (field != null) {
+            if (CurrentLocation.hasPermission(context)) vm.useCurrentLocation(field)
+            else vm.planLocationPermissionDenied(field)
+        }
+    }
+    fun requestLocation(field: PlanField) {
+        if (CurrentLocation.hasPermission(context)) {
+            vm.useCurrentLocation(field)
+        } else {
+            pendingLocationField = field
+            locationPermission.launch(CurrentLocation.permissions)
+        }
+    }
+
     Text("주행 계획", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Sp.Sub)
     Spacer(Modifier.height(18.dp))
     Title("언제 어디로\n가실 건가요?")
@@ -71,15 +94,17 @@ fun PlanScreen(s: UiState, vm: MobileViewModel) {
     if (s.planInPast) Body("이미 지난 시각이에요. '내일'을 고르거나 출발 시각을 바꿔 주세요.", color = Sp.Warn, size = 16)
     Spacer(Modifier.height(10.dp))
     InfoBox("출발지", s.planOrigin?.label ?: "눌러서 주소 입력", Modifier.fillMaxWidth(), onClick = { vm.editPlanField(PlanField.ORIGIN) })
+    LocationButton(s, PlanField.ORIGIN, "현재 위치를 출발지로") { requestLocation(PlanField.ORIGIN) }
     if (s.planEditing == PlanField.ORIGIN) AddressInput(s, vm, listOf(DemoPlace.HOME))
     Spacer(Modifier.height(10.dp))
     InfoBox("목적지", s.planDestination?.label ?: "눌러서 주소 입력", Modifier.fillMaxWidth(), onClick = { vm.editPlanField(PlanField.DESTINATION) })
+    LocationButton(s, PlanField.DESTINATION, "현재 위치를 목적지로") { requestLocation(PlanField.DESTINATION) }
     if (s.planEditing == PlanField.DESTINATION) AddressInput(s, vm, listOf(DemoPlace.SOGANG, DemoPlace.MORAN))
     Spacer(Modifier.height(18.dp))
     BigButton("길 찾기", vm::findRoutes, primary = s.planRoutes.isEmpty(), enabled = s.planOrigin != null && s.planDestination != null && !s.busy && s.online && !s.planInPast)
     s.planMessage?.let {
         Spacer(Modifier.height(10.dp))
-        Body(it, color = if (s.planOk) Sp.Ok else Sp.Warn, size = 17)
+        Body(it, color = Sp.Warn, size = 17)
     }
 
     // 경로 옵션별 결과 (M07-02)
@@ -121,6 +146,19 @@ fun PlanScreen(s: UiState, vm: MobileViewModel) {
     }
     Spacer(Modifier.height(10.dp))
     BigButton("홈으로", vm::home)
+}
+
+@Composable
+private fun LocationButton(s: UiState, field: PlanField, label: String, onClick: () -> Unit) {
+    Spacer(Modifier.height(6.dp))
+    BigButton(
+        if (s.locatingPlanField == field) "현재 위치를 불러오는 중…" else label,
+        onClick, height = 52.dp, enabled = !s.busy,
+    )
+    s.planLocationError?.takeIf { it.first == field }?.let { (_, message) ->
+        Spacer(Modifier.height(6.dp))
+        Body(message, color = Sp.Warn, size = 16)
+    }
 }
 
 @Composable

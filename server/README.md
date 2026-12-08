@@ -38,7 +38,7 @@ Maps 키가 없으면 경로와 주소 검색은 이용할 수 없고, 계정·�
 | POST | `/v1/pairings/claim` `{code}` | 계정 | 차량 화면의 6자리 연결번호로 연결. 없음 404, 만료 410, 추측 제한 429 |
 | POST | `/v1/plan/geocode` `{query}` | 계정 | 장소 이름·주소 → 좌표 후보(NAVER API HUB 검색-지역 + 네이버 Geocoding을 합쳐 최대 8개, 같은 좌표는 하나로). 계정 10분 30회 |
 | POST | `/v1/plan/routes` `{start:{lat,lon}, goal:{lat,lon}}` | 계정 | 네이버 Directions 5 옵션 3가지(추천·자동차 전용도로 피하기·무료도로 우선): 거리·시간·통행료·고속국도 이름·간소화한 경로 좌표와 고속도로 구간 인덱스(기본 최대 150점에 진입·진출 좌표 추가). 계정 10분 20회, 전체 시간당 300회 |
-| GET / PUT / DELETE | `/v1/me/plan` | 계정 | 주행 계획(계정당 1개): 출발지·목적지·출발 시각(지금-1시간~14일)·옵션·요약. 연결된 차량의 `/v1/vehicle/accounts`에도 `plan`으로 보인다 |
+| GET / PUT / DELETE | `/v1/me/plan` | 계정 | 주행 계획(계정당 1개): 출발지·목적지·출발 시각(지금-1시간~14일)·옵션·요약. 연결된 차량의 `/v1/vehicle/accounts`에는 출발 시각을 제외한 `plan`이 포함된다 |
 | POST | `/v1/vehicles` `{name}` | — | 차량 등록 → `{token, vehicle}` |
 | POST | `/v1/vehicle/pairing-codes` | 차량 | 연결번호 발급(5분, 1회용, 새로 받으면 이전 번호 무효) |
 | GET | `/v1/vehicle/accounts` | 차량 | 이 차량에 연결된 계정들의 조건·할인권 요약(운전자 선택용) |

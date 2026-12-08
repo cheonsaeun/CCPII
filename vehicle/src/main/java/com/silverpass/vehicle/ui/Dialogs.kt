@@ -87,6 +87,21 @@ fun Dialogs(s: UiState, vm: VehicleViewModel) {
             BigButton("확인", close, Modifier.weight(1f), primary = true, height = 56.dp)
         }
 
+        Dialog.UNLINK_CONFIRM -> if (s.canOperate) {
+            val account = s.unlinkTarget ?: return
+            Popup(
+                "${account.name}님 휴대전화 연결을 해제할까요?",
+                "이 차량에서 ${account.name}님 계정의 운전 조건과 주행 계획을 더 이상 불러오지 않아요.",
+                vm::cancelUnlink,
+            ) {
+                BigButton("취소", vm::cancelUnlink, Modifier.weight(1f), height = 56.dp, enabled = !s.unlinking)
+                BigButton(
+                    if (s.unlinking) "연결 해제 중…" else "연결 해제",
+                    vm::unlinkAccount, Modifier.weight(1f), primary = true, height = 56.dp, enabled = !s.unlinking,
+                )
+            }
+        }
+
         Dialog.DEMO_TOOLS -> DemoTools(s, vm, close)
     }
 }

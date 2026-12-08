@@ -230,7 +230,8 @@ private fun Home(s: UiState, vm: MobileViewModel) {
     InfoBox("택시 할인권 · 시연용", "이번 달 ${s.couponsLeft}번 남음", Modifier.fillMaxWidth())
     d.plan?.let { p ->
         Spacer(Modifier.height(10.dp))
-        InfoBox("주행 계획 · ${p.optionLabel}", "${p.destination.label} · ${dateTime(p.departAt)} 출발", Modifier.fillMaxWidth(), onClick = vm::openPlan)
+        val departure = p.departAt?.let { " · ${dateTime(it)} 출발" }.orEmpty()
+        InfoBox("주행 계획 · ${p.optionLabel}", p.destination.label + departure, Modifier.fillMaxWidth(), onClick = vm::openPlan)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SmallLink("계획 지우기", vm::clearPlan) }
     }
     Buttons {

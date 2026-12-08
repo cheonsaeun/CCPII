@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -162,8 +164,34 @@ private fun PairingView(s: UiState, vm: VehicleViewModel) {
     }
     Spacer(Modifier.height(20.dp))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BigButton("새 번호 받기", vm::newPairingCode)
-        BigButton("이전 화면", vm::closePairing)
+        BigButton("새 번호 받기", vm::newPairingCode, enabled = !s.unlinking)
+        Spacer(Modifier.height(6.dp))
+        Text("연결된 휴대전화", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Sp.Ink)
+        s.notice?.let { Body(it, color = Sp.Ok, size = 17) }
+        s.unlinkError?.let { Body(it, color = Sp.Warn, size = 17) }
+        if (s.source != AccountSource.SERVER) {
+            Body("서버에 연결되면 연결을 해제할 수 있어요.", color = Sp.Warn)
+        } else if (s.accounts.isEmpty()) {
+            Body("연결된 휴대전화가 없어요.")
+        }
+        s.accounts.forEach { account ->
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sp.Box).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(account.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Sp.Ink)
+                    Body(account.toDriver().summary(), size = 15)
+                }
+                BigButton(
+                    "연결 해제", { vm.askUnlink(account) },
+                    Modifier.widthIn(max = 150.dp).semantics { contentDescription = "${account.name} 연결 해제" },
+                    primary = true, height = 56.dp, enabled = s.source == AccountSource.SERVER && !s.unlinking,
+                )
+            }
+        }
+        BigButton("이전 화면", vm::closePairing, enabled = !s.unlinking)
     }
 }
 
@@ -284,11 +312,10 @@ private fun CheckView(s: UiState, vm: VehicleViewModel) {
     }
 }
 
-/** 휴대전화에서 저장한 주행 계획. 누르면 내비에 목적지·경로 옵션을 넣고 그 출발 시각으로 다시 판정한다. */
+/** 휴대전화에서 저장한 목적지와 경로 옵션을 내비에 적용한다. */
 @Composable
 private fun PlanCard(s: UiState, vm: VehicleViewModel) {
     val plan = s.accounts.firstOrNull { it.id == s.driver?.id }?.plan ?: return
-    val dep = java.time.Instant.ofEpochMilli(plan.departAt).atZone(java.time.ZoneId.of("Asia/Seoul"))
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE8F1FF)).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -296,7 +323,7 @@ private fun PlanCard(s: UiState, vm: VehicleViewModel) {
         Column(Modifier.weight(1f)) {
             Text("휴대전화 주행 계획 · ${plan.optionLabel}", fontSize = 15.sp, color = Sp.Sub)
             Text(
-                "${plan.destination.label} · ${dep.monthValue}월 ${dep.dayOfMonth}일 ${com.silverpass.core.model.TimeOfDay.of(dep.hour, dep.minute).label()} 출발",
+                plan.destination.label,
                 fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Sp.Ink,
             )
         }

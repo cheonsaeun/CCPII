@@ -314,7 +314,10 @@ test('주행 계획: 주소 검색·경로 옵션·계획 저장 → 차량에�
   await call('POST', '/v1/pairings/claim', { token: a.token, body: { code } });
   const acc = (await call('GET', '/v1/vehicle/accounts', { token: v.token })).body.accounts[0];
   assert.equal(acc.plan.destination.label, '부산역');
-  assert.equal(acc.plan.departAt, departAt);
+  assert.equal(acc.plan.naviOption, 'FREE');
+  assert.equal(Object.hasOwn(acc.plan, 'departAt'), false);
+  const mobilePlan = await call('GET', '/v1/me/plan', { token: a.token });
+  assert.equal(mobilePlan.body.plan.departAt, departAt);
   assert.equal((await call('DELETE', '/v1/me/plan', { token: a.token })).status, 204);
   assert.equal((await call('GET', '/v1/me/plan', { token: a.token })).body.plan, null);
   await close();

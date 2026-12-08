@@ -34,7 +34,7 @@ import java.time.format.DateTimeFormatter
 
 enum class Screen { SELECT_DRIVER, PAIRING, CHECK, TAXI_HANDOFF }
 
-enum class Dialog { NONE, POSTPONE, REROUTE_GUIDE, REROUTING, REROUTE_RESULT, ROUTE_UNKNOWN, DEMO_TOOLS }
+enum class Dialog { NONE, POSTPONE, REROUTE_GUIDE, REROUTING, REROUTE_RESULT, ROUTE_UNKNOWN, UNLINK_CONFIRM, DEMO_TOOLS }
 
 /** 경로를 어디서 받을지. 실제 내비가 기본이고, 테스트 경로는 시연·내비 없는 환경용이다. */
 enum class RouteMode(val label: String) {
@@ -67,6 +67,9 @@ data class UiState(
     val pairingCode: String? = null,
     val pairingExpiresAt: Long? = null,
     val pairingError: String? = null,
+    val unlinkTarget: RemoteAccount? = null,
+    val unlinking: Boolean = false,
+    val unlinkError: String? = null,
     val driveState: DriveState = DriveState.UNKNOWN,
     val gearName: String? = null,
     /** 시연 도구: 기어 신호가 없을 때(에뮬레이터 밖) 정차로 가정 */
@@ -176,13 +179,24 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyAccounts(list: List<RemoteAccount>, source: AccountSource, at: Long) {
         val before = _state.value
-        _state.update { it.copy(accounts = list, source = source, lastSyncAt = at, syncing = false) }
+        _state.update {
+            it.copy(
+                accounts = list, source = source, lastSyncAt = at, syncing = false,
+                selectedId = it.selectedId?.takeIf { id -> list.any { account -> account.id == id } } ?: list.firstOrNull()?.id,
+            )
+        }
         val cur = before.driver ?: return
         if (before.source == AccountSource.DEMO) return
         val now = list.firstOrNull { it.id == cur.id }
         if (now == null && source == AccountSource.SERVER) {
-            // 휴대전화에서 연결을 끊은 계정은 더 이상 보여 주지 않는다(E01-03).
-            _state.update { it.copy(driver = null, screen = Screen.SELECT_DRIVER, report = null, notice = "${cur.name}님 계정의 연결이 해제됐어요") }
+            // 연결을 끊은 계정은 운전자 화면에서도 바로 해제한다(E01-03).
+            _state.update {
+                it.copy(
+                    driver = null, report = null, plannedDeparture = null,
+                    screen = if (it.screen == Screen.PAIRING) Screen.PAIRING else Screen.SELECT_DRIVER,
+                    notice = "${cur.name}님 계정의 연결이 해제됐어요",
+                )
+            }
             return
         }
         if (now != null && now.toDriver() != cur) {
@@ -214,7 +228,7 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
     /** 연결번호를 받아 크게 보여 주고, 휴대전화에서 입력해 새 계정이 붙을 때까지 3초마다 확인한다. */
     fun openPairing() {
         if (!_state.value.canOperate) return
-        _state.update { it.copy(screen = Screen.PAIRING, pairingCode = null, pairingError = null, notice = null) }
+        _state.update { it.copy(screen = Screen.PAIRING, pairingCode = null, pairingError = null, unlinkError = null, notice = null) }
         newPairingCode()
     }
 
@@ -235,7 +249,7 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
                 delay(3_000)
                 syncAccounts()
                 val added = _state.value.accounts.firstOrNull { it.id !in known && _state.value.source == AccountSource.SERVER }
-                if (added != null) {
+                if (added != null && _state.value.unlinkTarget == null && !_state.value.unlinking) {
                     log("${added.name}님 휴대전화 연결됨", true)
                     _state.update { it.copy(screen = Screen.SELECT_DRIVER, selectedId = added.id, pairingCode = null, notice = "${added.name}님이 연결됐어요") }
                     return@launch
@@ -246,8 +260,53 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closePairing() {
+        if (_state.value.unlinking) return
         pairingJob?.cancel()
-        _state.update { it.copy(screen = Screen.SELECT_DRIVER, pairingCode = null) }
+        _state.update { it.copy(screen = Screen.SELECT_DRIVER, pairingCode = null, unlinkTarget = null, dialog = Dialog.NONE) }
+    }
+
+    fun askUnlink(account: RemoteAccount) {
+        val s = _state.value
+        if (s.screen != Screen.PAIRING || !s.canOperate || s.source != AccountSource.SERVER || s.unlinking) return
+        if (s.accounts.none { it.id == account.id }) return
+        _state.update { it.copy(unlinkTarget = account, unlinkError = null, notice = null, dialog = Dialog.UNLINK_CONFIRM) }
+    }
+
+    fun cancelUnlink() {
+        if (_state.value.unlinking) return
+        _state.update { it.copy(unlinkTarget = null, dialog = Dialog.NONE) }
+    }
+
+    fun unlinkAccount() {
+        val s = _state.value
+        val account = s.unlinkTarget ?: return
+        if (s.screen != Screen.PAIRING || !s.canOperate || s.unlinking) return
+        _state.update { it.copy(unlinking = true) }
+        viewModelScope.launch {
+            syncLock.withLock {
+                val current = _state.value
+                if (!current.canOperate) {
+                    _state.update { it.copy(unlinking = false, unlinkTarget = null, dialog = Dialog.NONE) }
+                    return@withLock
+                }
+                val result = cache.vehicleToken?.let { api.unlinkAccount(it, account.id) }
+                // 다른 기기에서 먼저 해제했거나 같은 요청을 다시 보냈어도 목록에서 지운다.
+                val removed = result is ApiResult.Ok || (result is ApiResult.Rejected && result.status == 404)
+                if (removed) {
+                    val remaining = current.accounts.filterNot { it.id == account.id }
+                    val at = current.lastSyncAt ?: System.currentTimeMillis()
+                    cache.saveAccounts(CACHE_KEY, remaining, at)
+                    applyAccounts(remaining, AccountSource.SERVER, at)
+                }
+                _state.update {
+                    it.copy(
+                        unlinking = false, unlinkTarget = null, dialog = Dialog.NONE,
+                        notice = if (removed) "${account.name}님 계정의 연결을 해제했어요." else null,
+                        unlinkError = if (removed) null else "연결을 해제하지 못했어요. 서버 연결을 확인한 뒤 다시 시도해 주세요.",
+                    )
+                }
+            }
+        }
     }
 
     // ---------- 경로 (실제 내비) ----------
@@ -345,7 +404,7 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 휴대전화에서 저장한 주행 계획을 내비에 바로 적용한다(M07 → 차량). 계획한 출발 시각이 앞이면 그 시각으로 판정한다.
+     * 휴대전화에서 저장한 목적지와 경로 옵션을 내비에 적용하고 차량의 현재 시각으로 판정한다(M07 → 차량).
      * 경로 옵션은 네이버 옵션과 가장 가까운 내비 옵션으로 옮긴다(자동차 전용도로 피하기·무료도로 우선 → 무료도로 우선).
      */
     fun applyPlan() {
@@ -356,11 +415,9 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(notice = "내비게이션에 연결하지 못했어요.") }
             return
         }
-        val departTod = com.silverpass.core.domain.TripChecker.timeOf(plan.departAt)
-        _state.update {
-            it.copy(routeMode = RouteMode.NAVI, plannedDeparture = if (plan.departAt > System.currentTimeMillis()) departTod else null)
-        }
-        log("휴대전화 주행 계획 적용: ${plan.destination.label} · ${plan.optionLabel} · ${departTod.label()} 출발", true)
+        _state.update { it.copy(routeMode = RouteMode.NAVI, naviState = null, plannedDeparture = null) }
+        recheck(showUnknownPopup = false)
+        log("휴대전화 주행 계획 적용: ${plan.destination.label} · ${plan.optionLabel}", true)
         viewModelScope.launch { delay(1_500); bringToFront(); onNaviEvent("주행 계획 적용") }
     }
 

@@ -45,7 +45,7 @@ data class RouteOptionView(
 data class PlanView(
     val origin: Place,
     val destination: Place,
-    val departAt: Long,
+    val departAt: Long?,
     val option: String,
     val optionLabel: String,
     val naviOption: String,
@@ -148,6 +148,9 @@ class SyncApi(private val baseUrl: String = BuildConfig.SYNC_BASE_URL) {
     suspend fun linkedAccounts(token: String) =
         call("GET", "/v1/vehicle/accounts", token) { j -> j.getJSONArray("accounts").objects().map(::account) }
 
+    suspend fun unlinkAccount(token: String, accountId: String) =
+        call("DELETE", "/v1/vehicle/accounts/$accountId", token) { }
+
     // ---------- 공통 ----------
     private suspend fun <T> call(
         method: String,
@@ -212,7 +215,7 @@ class SyncApi(private val baseUrl: String = BuildConfig.SYNC_BASE_URL) {
         fun plan(j: JSONObject) = PlanView(
             origin = place(j.getJSONObject("origin")),
             destination = place(j.getJSONObject("destination")),
-            departAt = j.getLong("departAt"),
+            departAt = if (j.isNull("departAt")) null else j.getLong("departAt"),
             option = j.getString("option"),
             optionLabel = j.getString("optionLabel"),
             naviOption = j.getString("naviOption"),
@@ -223,7 +226,8 @@ class SyncApi(private val baseUrl: String = BuildConfig.SYNC_BASE_URL) {
         )
 
         private fun planJson(p: PlanView) = JSONObject()
-            .put("origin", placeJson(p.origin)).put("destination", placeJson(p.destination)).put("departAt", p.departAt)
+            .put("origin", placeJson(p.origin)).put("destination", placeJson(p.destination))
+            .apply { p.departAt?.let { put("departAt", it) } }
             .put("option", p.option).put("optionLabel", p.optionLabel).put("naviOption", p.naviOption)
             .put("durationS", p.durationS).put("distanceM", p.distanceM).put("tollFare", p.tollFare).put("highways", JSONArray(p.highways))
 

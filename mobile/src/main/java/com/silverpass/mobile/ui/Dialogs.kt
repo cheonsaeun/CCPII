@@ -47,6 +47,19 @@ fun Dialogs(s: UiState, vm: MobileViewModel) {
             BigButton("확인", close, Modifier.weight(1f), primary = true, height = 56.dp)
         }
 
+        Dialog.PLAN_SAVE -> Popup(
+            when {
+                s.busy -> "주행 계획을 저장하는 중이에요"
+                s.planSaveError != null -> "주행 계획을 저장하지 못했어요"
+                else -> "주행 계획을 저장했어요"
+            },
+            if (s.busy) "잠시만 기다려 주세요." else s.planSaveError
+                ?: "차량 앱에서 [내비에 적용]을 누르면 저장한 목적지로 길 안내를 시작할 수 있어요.",
+            close,
+        ) {
+            BigButton("확인", close, Modifier.weight(1f), primary = true, enabled = !s.busy, height = 56.dp)
+        }
+
         Dialog.UNLINK_CONFIRM -> Popup(
             "차량 연결을 해제할까요?",
             "'${s.unlinkTarget?.name ?: "차량"}'에서 이 계정의 운전 조건과 할인권 정보를 더 이상 볼 수 없어요.",

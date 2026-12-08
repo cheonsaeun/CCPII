@@ -1,6 +1,8 @@
 package com.silverpass.mobile
 
 import android.app.Application
+import android.location.LocationManager
+import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.silverpass.core.data.DemoClock
@@ -32,7 +34,7 @@ import java.util.UUID
 /** 화면 ID는 화면설계 문서와 같게 둔다. */
 enum class Screen { M00_START, M01_SIGNUP, M04_HOME, M02_TIME, M02_ROAD, M03_VEHICLE, M07_PLAN, T01_COUPON, T02_USE, T03_DONE, M05_HISTORY }
 
-enum class Dialog { NONE, PICK_START, PICK_END, PICK_DEPART, SAVE_FAILED, SAVE_CONFLICT, COUPON_EMPTY, REDEEM_FAILED, UNLINK_CONFIRM, DELETE_ACCOUNT, DEMO_TOOLS }
+enum class Dialog { NONE, PICK_START, PICK_END, PICK_DEPART, SAVE_FAILED, SAVE_CONFLICT, COUPON_EMPTY, REDEEM_FAILED, UNLINK_CONFIRM, DELETE_ACCOUNT, PLAN_SAVE, DEMO_TOOLS }
 
 /** 주행 계획에서 주소를 고르는 칸 */
 enum class PlanField { ORIGIN, DESTINATION }
@@ -81,7 +83,9 @@ data class UiState(
     val planRoutes: List<RouteOptionView> = emptyList(),
     val planSelected: String? = null,
     val planMessage: String? = null,
-    val planOk: Boolean = false,
+    val locatingPlanField: PlanField? = null,
+    val planLocationError: Pair<PlanField, String>? = null,
+    val planSaveError: String? = null,
 ) {
     val screen get() = stack.last()
 
@@ -151,6 +155,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var accountRefresh: Job? = null
+    private var planLookup: Job? = null
 
     private val token get() = _state.value.deviceAccounts.firstOrNull { it.id == _state.value.account?.id }?.token
 
@@ -166,6 +171,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             return true
         }
         if (s.stack.size <= 1) return false
+        if (s.screen == Screen.M07_PLAN) cancelPlanLookup()
         val previous = s.stack.dropLast(1)
         if (previous.last() == Screen.M00_START) {
             switchAccount()
@@ -177,12 +183,13 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun home() {
+        if (_state.value.screen == Screen.M07_PLAN) cancelPlanLookup()
         _state.update { it.copy(stack = listOf(Screen.M00_START, Screen.M04_HOME), pendingRequestId = null, message = null) }
         refresh()
     }
 
     fun showDialog(d: Dialog) = _state.update {
-        if (it.dialog == Dialog.DELETE_ACCOUNT && it.busy) it
+        if (it.busy && (it.dialog == Dialog.DELETE_ACCOUNT || it.dialog == Dialog.PLAN_SAVE)) it
         else it.copy(dialog = d, deleteTarget = if (d == Dialog.NONE) null else it.deleteTarget)
     }
 
@@ -493,18 +500,28 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- M07 주행 계획 ----------
 
     fun openPlan() {
-        val p = _state.value.account?.plan
+        cancelPlanLookup()
         val now = clock.timeOfDay()
         // 처음에는 지금(시연 시각)에서 가까운 15분 단위로 맞춘다.
         val start = TimeOfDay(((now.minutes + 14) / 15 * 15) % (24 * 60))
         _state.update {
             it.copy(
-                planOrigin = p?.origin ?: it.planOrigin, planDestination = p?.destination ?: it.planDestination,
+                planOrigin = null, planDestination = null,
                 planTime = start, planDayOffset = 0, planRoutes = emptyList(), planSelected = null,
-                planMessage = null, planOk = false, planEditing = null, planCandidates = emptyList(),
+                planMessage = null, planSaveError = null, planEditing = null, planQuery = "", planCandidates = emptyList(),
+                locatingPlanField = null, planLocationError = null,
             )
         }
         push(Screen.M07_PLAN)
+    }
+
+    private fun cancelPlanLookup() {
+        val lookup = planLookup ?: return
+        planLookup = null
+        if (lookup.isActive) {
+            lookup.cancel()
+            _state.update { it.copy(busy = false, locatingPlanField = null) }
+        }
     }
 
     fun setPlanDay(offset: Int) = _state.update { it.copy(planDayOffset = offset, planMessage = null) }
@@ -517,9 +534,9 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     fun searchAddress(query: String = _state.value.planQuery) {
         val t = token ?: return
-        if (query.isBlank()) return
-        viewModelScope.launch {
-            _state.update { it.copy(busy = true, planMessage = null) }
+        if (query.isBlank() || _state.value.busy) return
+        _state.update { it.copy(busy = true, planMessage = null) }
+        planLookup = viewModelScope.launch {
             when (val r = api.geocode(t, query.trim())) {
                 is ApiResult.Ok -> _state.update {
                     it.copy(planCandidates = r.value, planMessage = if (r.value.isEmpty()) "찾지 못했어요. 장소 이름이나 도로명 주소로 다시 입력해 주세요." else null)
@@ -532,25 +549,78 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun chooseAddress(p: Place) {
+        val s = _state.value
+        if (s.busy) return
+        val field = s.planEditing ?: return
+        setPlanAddress(field, p)
+    }
+
+    private fun setPlanAddress(field: PlanField, place: Place) {
         _state.update {
-            when (it.planEditing) {
-                PlanField.ORIGIN -> it.copy(planOrigin = p)
-                PlanField.DESTINATION -> it.copy(planDestination = p)
-                null -> it
-            }.copy(planEditing = null, planCandidates = emptyList(), planRoutes = emptyList(), planSelected = null)
+            when (field) {
+                PlanField.ORIGIN -> it.copy(planOrigin = place)
+                PlanField.DESTINATION -> it.copy(planDestination = place)
+            }.copy(
+                planEditing = null, planCandidates = emptyList(), planRoutes = emptyList(),
+                planSelected = null, planMessage = null,
+                planLocationError = it.planLocationError?.takeUnless { error -> error.first == field },
+            )
+        }
+    }
+
+    fun planLocationPermissionDenied(field: PlanField) {
+        showPlanLocationError(field, "현재 위치를 쓰려면 앱 설정에서 위치 권한을 허용해 주세요.")
+    }
+
+    private fun showPlanLocationError(field: PlanField, message: String) {
+        _state.update {
+            if (it.screen == Screen.M07_PLAN) it.copy(planLocationError = field to message) else it
+        }
+    }
+
+    fun useCurrentLocation(field: PlanField) {
+        val s = _state.value
+        if (s.screen != Screen.M07_PLAN || s.busy) return
+        val context = getApplication<Application>()
+        if (!CurrentLocation.hasPermission(context)) return planLocationPermissionDenied(field)
+        val manager = context.getSystemService(LocationManager::class.java)
+        if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) {
+            showPlanLocationError(field, "휴대전화의 위치 설정을 켠 뒤 다시 눌러 주세요.")
+            return
+        }
+        _state.update { it.copy(busy = true, locatingPlanField = field, planLocationError = null, planMessage = null) }
+        planLookup = viewModelScope.launch {
+            try {
+                val location = CurrentLocation.get(context, manager)
+                if (location != null) {
+                    val address = CurrentLocation.roadAddress(context, location)
+                    setPlanAddress(field, Place(address ?: "도로명 주소 미확인", location.latitude, location.longitude))
+                    if (address == null) {
+                        showPlanLocationError(field, "도로명 주소를 찾지 못했어요. 다시 시도하거나 주소를 직접 입력해 주세요.")
+                    }
+                } else {
+                    showPlanLocationError(field, "현재 위치를 확인하지 못했어요. 잠시 후 다시 누르거나 주소를 입력해 주세요.")
+                }
+            } catch (_: SecurityException) {
+                planLocationPermissionDenied(field)
+            } catch (_: IllegalArgumentException) {
+                showPlanLocationError(field, "위치 설정을 확인한 뒤 다시 눌러 주세요.")
+            }
+            _state.update { it.copy(busy = false, locatingPlanField = null) }
         }
     }
 
     /** 시연 주소 버튼: 좌표가 있으면 바로 쓰고, 없으면 주소 검색 후 첫 결과를 쓴다. */
     fun useDemoPlace(d: DemoPlace) {
+        if (_state.value.busy) return
         d.place?.let { return chooseAddress(it) }
         if (d.showList) {
             _state.update { it.copy(planQuery = d.query!!) }
             return searchAddress(d.query!!)
         }
         val t = token ?: return
-        viewModelScope.launch {
-            _state.update { it.copy(busy = true) }
+        _state.update { it.copy(busy = true) }
+        planLookup = viewModelScope.launch {
             val r = api.geocode(t, d.query!!)
             _state.update { it.copy(busy = false) }
             if (r is ApiResult.Ok && r.value.isNotEmpty()) chooseAddress(r.value.first())
@@ -560,12 +630,13 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     fun findRoutes() {
         val s = _state.value
-        if (s.planInPast) return _state.update { it.copy(planMessage = PAST_MESSAGE, planOk = false) }
+        if (s.busy) return
+        if (s.planInPast) return _state.update { it.copy(planMessage = PAST_MESSAGE) }
         val t = token ?: return
         val o = s.planOrigin ?: return
         val d = s.planDestination ?: return
-        viewModelScope.launch {
-            _state.update { it.copy(busy = true, planMessage = null, planRoutes = emptyList(), planSelected = null) }
+        _state.update { it.copy(busy = true, planMessage = null, planRoutes = emptyList(), planSelected = null) }
+        planLookup = viewModelScope.launch {
             when (val r = api.routes(t, o, d)) {
                 is ApiResult.Ok -> _state.update {
                     it.copy(
@@ -587,23 +658,34 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     /** "이 경로대로 주행 계획하기": 서버에 저장하면 연결된 차량에서 바로 내비에 적용할 수 있다. */
     fun savePlan() {
         val s = _state.value
-        if (s.planInPast) return _state.update { it.copy(planMessage = PAST_MESSAGE, planOk = false) }
-        val t = token ?: return
+        if (s.busy || s.screen != Screen.M07_PLAN || s.dialog != Dialog.NONE) return
+        if (s.planInPast) return _state.update { it.copy(dialog = Dialog.PLAN_SAVE, planSaveError = PAST_MESSAGE) }
+        val t = token ?: return _state.update {
+            it.copy(dialog = Dialog.PLAN_SAVE, planSaveError = "계정을 다시 확인한 뒤 저장해 주세요.")
+        }
+        val origin = s.planOrigin ?: return
+        val destination = s.planDestination ?: return
         val route = s.planRoutes.firstOrNull { it.option == s.planSelected } ?: return
+        _state.update { it.copy(busy = true, dialog = Dialog.PLAN_SAVE, planMessage = null, planSaveError = null) }
         viewModelScope.launch {
-            _state.update { it.copy(busy = true) }
-            when (val r = api.savePlan(t, s.planOrigin!!, s.planDestination!!, s.planDepartAt, route)) {
+            when (val r = api.savePlan(t, origin, destination, s.planDepartAt, route)) {
                 is ApiResult.Ok -> {
-                    val acc = s.account?.copy(plan = r.value)
+                    val acc = _state.value.account?.copy(plan = r.value)
                     acc?.let(::remember)
-                    _state.update { it.copy(account = acc, planOk = true, planMessage = "주행 계획을 저장했어요. 차에서 [내비에 적용]을 누르면 바로 안내를 시작해요.") }
+                    _state.update { it.copy(account = acc, busy = false) }
                 }
                 is ApiResult.Rejected -> _state.update {
-                    it.copy(planOk = false, planMessage = if (r.body.optString("field") == "departAt") PAST_MESSAGE else planError(r))
+                    val error = when {
+                        r.body.optString("field") == "departAt" -> PAST_MESSAGE
+                        r.status == 401 -> "계정을 다시 확인한 뒤 저장해 주세요."
+                        else -> planError(r)
+                    }
+                    it.copy(busy = false, planSaveError = error)
                 }
-                is ApiResult.Offline -> _state.update { it.copy(planOk = false, planMessage = "저장하지 못했어요. 인터넷 연결을 확인해 주세요.") }
+                is ApiResult.Offline -> _state.update {
+                    it.copy(busy = false, planSaveError = "서버에 연결하지 못했어요. 연결을 확인한 뒤 다시 눌러 주세요.")
+                }
             }
-            _state.update { it.copy(busy = false) }
         }
     }
 

@@ -240,7 +240,11 @@ class Store {
 
   linkedAccounts(vehicleId) {
     return this.db.prepare(`SELECT account_id FROM links WHERE vehicle_id = ? ORDER BY created_at`).all(vehicleId)
-      .map((r) => this.accountView(r.account_id));
+      .map((r) => {
+        const account = this.accountView(r.account_id);
+        if (account.plan) delete account.plan.departAt;
+        return account;
+      });
   }
 
   isLinked(vehicleId, accountId) {
