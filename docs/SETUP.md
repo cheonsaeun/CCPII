@@ -8,17 +8,18 @@ JDK 17, Node.js 24, Android Studio와 Android SDK Platform 35를 사용한다. �
 | --- | --- | --- |
 | 운전 조건, 차량 연결, 모의 할인권 | 로컬 Node 서버. 외부 API 키 없이 동작 | 해당 없음 |
 | 주소 검색 및 후보 경로 비교 | NAVER Cloud Maps 애플리케이션에서 Geocoding과 Directions 5 활성화 | 루트 `.env`의 `NAVER_MAPS_CLIENT_ID`, `NAVER_MAPS_CLIENT_SECRET` |
+| 현재 위치의 도로명 주소 | Android 주소 조회로 전체 주소를 찾지 못할 때 NAVER Cloud Maps의 Reverse Geocoding 사용 | 주소 검색과 같은 `NAVER_MAPS_CLIENT_ID`, `NAVER_MAPS_CLIENT_SECRET` |
 | 상호·장소명 검색 | 선택 항목. NAVER API HUB에서 검색 API를 활성화한 애플리케이션 필요 | `.env`의 `SEARCH_CLIENT_ID`, `SEARCH_CLIENT_SECRET` |
-| 모바일 네이버 지도 배경 | 선택 항목. Mobile Dynamic Map 활성화 및 Android 패키지 `com.silverpass.mobile` 등록 | `secrets/naver-map.properties`의 `MAP_CLIENT_ID` |
+| 모바일 후보 경로 카드 지도 | 선택 항목. Static Map 활성화 | 주소 검색과 같은 `NAVER_MAPS_CLIENT_ID`, `NAVER_MAPS_CLIENT_SECRET` |
 | 차량 기어 상태와 내비게이션 | Pleos Connect 에뮬레이터, Vehicle State SDK, NaviHelper SDK | 앱에 추가할 런타임 키 없음 |
 
-NAVER Cloud Maps 콘솔에서 본인이 발급한 앱의 사용 항목을 확인한다. 주소와 경로를 테스트하려면 Geocoding과 Directions 5가 모두 필요하다. 지역 검색 키가 없으면 주소로 검색한다. Mobile Dynamic Map을 설정하지 않으면 앱이 경로를 단순 도식으로 보여 준다. `.env.example`과 `secrets/naver-map.properties.example`에는 필요한 이름만 들어 있다.
+NAVER Cloud Maps 콘솔에서 본인이 발급한 앱의 사용 항목을 확인한다. 주소와 경로를 테스트하려면 Geocoding과 Directions 5가 모두 필요하다. 지역 검색 키가 없으면 주소로 검색한다. Static Map을 설정하지 않으면 앱이 경로를 단순 도식으로 보여 준다. `.env.example`에는 필요한 이름만 들어 있다.
 
 Pleos 개발을 이어갈 때는 본인 계정의 Pleos Playground에서 프로젝트를 만들고, 차량 앱 패키지 `com.silverpass.vehicle`과 본인 서명 인증서의 SHA-256을 등록한다. 공식 문서에서 Vehicle State와 NaviHelper는 **Ready to Use**로 안내한다. 현재 코드에는 Pleos Client ID, Client Secret, SDK Key를 읽는 부분이 없다. 새로 서버 기반 음성 기능을 추가하거나 앱 마켓에 등록할 때는 해당 SDK와 배포 절차에 맞춰 별도 키와 등록 요건을 확인한다.
 
 공식 자료
 
-- [NAVER Maps Directions 5](https://api.ncloud-docs.com/docs/ai-naver-mapsdirections-driving) · [Mobile Dynamic Map Android SDK](https://guide.ncloud-docs.com/docs/en/maps-android-sdk) · [NAVER API HUB 지역 검색](https://api.ncloud-docs.com/docs/naver-api-hub-search-local)
+- [NAVER Maps Directions 5](https://api.ncloud-docs.com/docs/ai-naver-mapsdirections-driving) · [Static Map](https://api.ncloud-docs.com/docs/application-maps-static) · [네이버지도 앱 연동](https://guide.ncloud-docs.com/docs/ko/application-maps-url-scheme-vpc) · [NAVER API HUB 지역 검색](https://api.ncloud-docs.com/docs/naver-api-hub-search-local)
 - [Pleos 프로젝트 생성과 SDK 접근](https://document.pleos.ai/en/docs/pleos-only/create-my-project) · [Pleos 에뮬레이터 설치](https://document.pleos.ai/docs/connect/guide/getting-started/application-development/setup-connect-sdk-emulator)
 
 ## 실행
@@ -27,7 +28,6 @@ Pleos 개발을 이어갈 때는 본인 계정의 Pleos Playground에서 프로�
 
 ```bash
 cp -n .env.example .env
-cp -n secrets/naver-map.properties.example secrets/naver-map.properties
 node --env-file=.env server/src/server.js
 ```
 

@@ -1,6 +1,9 @@
 package com.silverpass.mobile
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.location.LocationManager
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
@@ -20,6 +23,7 @@ import com.silverpass.core.sync.RouteOptionView
 import com.silverpass.core.domain.TripChecker
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -29,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /** 화면 ID는 화면설계 문서와 같게 둔다. */
@@ -81,7 +86,6 @@ data class UiState(
     val planQuery: String = "",
     val planCandidates: List<Place> = emptyList(),
     val planRoutes: List<RouteOptionView> = emptyList(),
-    val planSelected: String? = null,
     val planMessage: String? = null,
     val locatingPlanField: PlanField? = null,
     val planLocationError: Pair<PlanField, String>? = null,
@@ -507,7 +511,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 planOrigin = null, planDestination = null,
-                planTime = start, planDayOffset = 0, planRoutes = emptyList(), planSelected = null,
+                planTime = start, planDayOffset = 0, planRoutes = emptyList(),
                 planMessage = null, planSaveError = null, planEditing = null, planQuery = "", planCandidates = emptyList(),
                 locatingPlanField = null, planLocationError = null,
             )
@@ -562,7 +566,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                 PlanField.DESTINATION -> it.copy(planDestination = place)
             }.copy(
                 planEditing = null, planCandidates = emptyList(), planRoutes = emptyList(),
-                planSelected = null, planMessage = null,
+                planMessage = null,
                 planLocationError = it.planLocationError?.takeUnless { error -> error.first == field },
             )
         }
@@ -593,10 +597,22 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val location = CurrentLocation.get(context, manager)
                 if (location != null) {
-                    val address = CurrentLocation.roadAddress(context, location)
-                    setPlanAddress(field, Place(address ?: "도로명 주소 미확인", location.latitude, location.longitude))
-                    if (address == null) {
-                        showPlanLocationError(field, "도로명 주소를 찾지 못했어요. 다시 시도하거나 주소를 직접 입력해 주세요.")
+                    val deviceAddress = CurrentLocation.roadAddress(context, location)
+                    val address = if (deviceAddress?.hasBuildingNumber == true) deviceAddress else {
+                        val naverAddress = token?.let { t ->
+                            (api.reverseGeocode(t, location.latitude, location.longitude) as? ApiResult.Ok)?.value
+                        }
+                        naverAddress?.takeIf { it.isNotBlank() && it.length <= 60 }
+                            ?.let { CurrentLocation.RoadAddress(it, hasBuildingNumber = true) } ?: deviceAddress
+                    }
+                    setPlanAddress(field, Place(address?.label ?: "도로명 주소 미확인", location.latitude, location.longitude))
+                    when {
+                        address != null && !address.hasBuildingNumber ->
+                            showPlanLocationError(field, "도로명만 확인했어요. 길찾기에는 기기의 현재 위치를 사용해요.")
+                        address == null && !CurrentLocation.hasPrecisePermission(context) ->
+                            showPlanLocationError(field, "도로명 주소를 찾지 못했어요. 앱의 위치 권한에서 정확한 위치를 켠 뒤 다시 시도해 주세요.")
+                        address == null ->
+                            showPlanLocationError(field, "도로명 주소를 찾지 못했어요. 지금 위치로 길을 찾거나 주소를 직접 입력할 수 있어요.")
                     }
                 } else {
                     showPlanLocationError(field, "현재 위치를 확인하지 못했어요. 잠시 후 다시 누르거나 주소를 입력해 주세요.")
@@ -635,14 +651,12 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         val t = token ?: return
         val o = s.planOrigin ?: return
         val d = s.planDestination ?: return
-        _state.update { it.copy(busy = true, planMessage = null, planRoutes = emptyList(), planSelected = null) }
+        _state.update { it.copy(busy = true, planMessage = null, planRoutes = emptyList()) }
         planLookup = viewModelScope.launch {
             when (val r = api.routes(t, o, d)) {
                 is ApiResult.Ok -> _state.update {
                     it.copy(
                         planRoutes = r.value,
-                        // 조건에 맞는 첫 경로를 미리 골라 둔다.
-                        planSelected = r.value.firstOrNull { x -> it.evaluate(x).ok }?.option ?: r.value.firstOrNull()?.option,
                         planMessage = if (r.value.isEmpty()) "경로를 찾지 못했어요. 출발지·목적지를 확인해 주세요." else null,
                     )
                 }
@@ -653,19 +667,30 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun selectRoute(option: String) = _state.update { it.copy(planSelected = option, planMessage = null) }
+    internal suspend fun loadStaticRouteMap(latCell: Int, lonCell: Int, zoom: Int, width: Int): Bitmap? {
+        val t = token ?: return null
+        val image = (api.staticRouteMap(t, latCell, lonCell, zoom, width) as? ApiResult.Ok)?.value ?: return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val bytes = Base64.decode(image, Base64.NO_WRAP)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+    }
 
     /** "이 경로대로 주행 계획하기": 서버에 저장하면 연결된 차량에서 바로 내비에 적용할 수 있다. */
-    fun savePlan() {
+    fun savePlan(option: String) {
         val s = _state.value
-        if (s.busy || s.screen != Screen.M07_PLAN || s.dialog != Dialog.NONE) return
+        if (s.busy || !s.online || s.screen != Screen.M07_PLAN || s.dialog != Dialog.NONE) return
         if (s.planInPast) return _state.update { it.copy(dialog = Dialog.PLAN_SAVE, planSaveError = PAST_MESSAGE) }
         val t = token ?: return _state.update {
             it.copy(dialog = Dialog.PLAN_SAVE, planSaveError = "계정을 다시 확인한 뒤 저장해 주세요.")
         }
         val origin = s.planOrigin ?: return
         val destination = s.planDestination ?: return
-        val route = s.planRoutes.firstOrNull { it.option == s.planSelected } ?: return
+        val route = s.planRoutes.firstOrNull { it.option == option } ?: return
         _state.update { it.copy(busy = true, dialog = Dialog.PLAN_SAVE, planMessage = null, planSaveError = null) }
         viewModelScope.launch {
             when (val r = api.savePlan(t, origin, destination, s.planDepartAt, route)) {

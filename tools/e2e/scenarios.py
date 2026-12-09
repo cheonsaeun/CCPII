@@ -451,23 +451,22 @@ def plan03(r):
     r.phone.tap("이 시간으로 선택")
     r.phone.tap("길 찾기", exact=True)
     r.wait_for("경로 3가지", 20)
-    r.expect("출발 시각 · 내일", "운전을 쉬는 시간과 겹치지 않아요", "고속도로 없음", "선택됨")
-    # 네이버 지도(Dynamic Map): 고른 경로가 실제 지도에 그려진다. 지도 내용은 GL 화면이라 글자로 못 읽어 스크린샷으로 남긴다.
-    r.expect("지도 ·")
-    r.expect_absent("지도를 불러오지 못해")
-    r.phone.seek("지도 ·")
-    time.sleep(4)  # 지도 타일 그리기
-    r.shot("네이버 지도에 고른 경로 표시(출발·도착 표시)")
+    r.expect("출발 시각 · 내일", "운전을 쉬는 시간과 겹치지 않아요", "고속도로 없음")
+    for name in ("추천 경로", "자동차 전용도로 피하기", "무료도로 우선"):
+        r.check(f"{name}에 네이버 정적 지도 표시", r.phone.seek(f"{name} 네이버 정적 지도", exact=True) is not None)
+    r.check("자세히 보기 표시", r.phone.seek("자세히 보기", exact=True) is not None)
+    r.expect_absent("Zoom in", "Zoom out")
+    r.shot("후보 경로 카드의 네이버 정적 지도와 자세히 보기")
     r.expect_absent("모든 길이 운전 조건과 맞지 않아요")
-    r.check("조건에 맞는 길(고속도로 없음)이 미리 선택됨", r.phone.seek("선택됨") is not None)
-    r.shot("내일 오전 8시 출발: 고속도로 없는 길이 조건에 맞고 미리 선택됨")
-    r.phone.tap("이 경로대로 주행 계획하기")
+    r.expect_absent("선택됨")
+    r.shot("카드에서 각 경로의 조건 확인 후 바로 저장")
+    r.phone.tap("무료도로 우선 이 경로대로 주행 계획하기", exact=True)
     r.wait_for("주행 계획을 저장했어요", 15)
     r.expect("주행 계획을 저장했어요", "차량 앱에서 [내비에 적용]", "확인")
     r.shot("주행 계획 저장 완료 팝업 → 차에서 [내비에 적용]")
     r.phone.tap("확인", exact=True)
     r.phone.tap("홈으로", exact=True)
-    r.expect("주행 계획 ·", "서울특별시 마포구 백범로 35", "계획 지우기")
+    r.expect("주행 계획 · 무료도로 우선", "서울특별시 마포구 백범로 35", "계획 지우기")
     r.phone.tap("주행 계획", exact=True)
     r.expect("출발지", "목적지")
     r.phone.dump()
@@ -674,7 +673,7 @@ SCENARIOS = [
     ("PL-03", "mobile", "주행 계획: 출발 시각을 바꿔 다시 찾기 → 맞는 길 저장", ["M07-02", "M07-04"],
      "조건에 맞는 첫 경로를 미리 선택. PUT /v1/me/plan으로 계정에 저장.", plan03),
     ("PL-04", "vehicle", "차량: 휴대전화 주행 계획을 내비에 바로 적용 → 다시 판정", ["M07-03", "V01-03", "V03-03"],
-     "계획의 목적지·옵션(무료도로 우선 등)을 NaviHelper.requestRoute로 넣고, 계획한 출발 시각으로 판정. 실제 경로는 내비에서 다시 확인한다.", plan04),
+     "계획의 목적지·옵션(무료도로 우선 등)을 NaviHelper.requestRoute로 넣고, 차량 현재 시각으로 판정. 내비와 차량 앱의 분할 표시를 요청한다.", plan04),
     ("C-01", "mobile", "택시 할인권 확인(자제 시간 해당)", ["M04-03", "T01-01", "T01-02"], "서버 계정 요약의 잔여 횟수와 지금 시각 판정.", c01),
     ("C-02", "mobile", "할인권 선택 → 확인 → 취소하면 차감 없음", ["T01-03", "T02-01"], "T02 진입 시 요청 ID만 만든다.", c02),
     ("C-03", "mobile", "이용 완료 → 서버에서 1장 차감, 뒤로 가도 재차감 없음", ["T02-02", "T02-03", "T03-01", "T03-03"],

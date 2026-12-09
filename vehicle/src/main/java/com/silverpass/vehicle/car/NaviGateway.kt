@@ -138,7 +138,7 @@ class NaviGateway(
      * 일반도로 쪽으로 다시 찾기. NaviHelper에 고속도로 회피 옵션이 없어 "무료도로 우선(FREE)"으로 바꾸고 재탐색한다.
      * 재탐색 이벤트(최대 15초)를 기다린 뒤 결과를 다시 가져온다. 결과에 고속도로가 남을 수 있다(무료 고속도로 등).
      */
-    suspend fun rerouteFreeRoads(): NaviState {
+    suspend fun rerouteFreeRoads(onRequested: () -> Unit): NaviState {
         if (!ready) return NaviState.Unavailable("내비게이션에 연결하지 못했어요")
         val done = CompletableDeferred<String>().also { reroute = it }
         try {
@@ -149,6 +149,7 @@ class NaviGateway(
             log("재탐색 요청 실패: ${e.message}", false)
             return NaviState.Failed("내비게이션에 재탐색을 요청하지 못했어요")
         }
+        onRequested()
         val by = withTimeoutOrNull(15_000) { done.await() }
         log("재탐색 대기 결과: ${by ?: "15초 안에 이벤트 없음"}", by != null)
         reroute = null
@@ -165,8 +166,8 @@ class NaviGateway(
         }.onFailure { log("requestRoute 실패: ${it.message}", false) }.isSuccess
     }
 
-    fun cancelDemoRoute() {
-        if (!ready) return
-        runCatching { navi.cancelRoute(); log("cancelRoute() — 시연", true) }
+    fun cancelDemoRoute(): Boolean {
+        if (!ready) return false
+        return runCatching { navi.cancelRoute(); log("cancelRoute() — 시연", true) }.isSuccess
     }
 }

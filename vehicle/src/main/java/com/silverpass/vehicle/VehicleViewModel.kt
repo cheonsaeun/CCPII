@@ -373,16 +373,15 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
      * "일반도로로 다시 찾기". 실제 내비면 무료도로 우선으로 재탐색하고 다시 판정한다(V03-02).
      * 테스트 경로면 안내 팝업에서 경로를 바꾼 것으로 가정한다.
      */
-    fun findLocalRoads() {
+    fun findLocalRoads(showNavigation: () -> Unit) {
+        if (!_state.value.canOperate) return
         if (_state.value.routeMode != RouteMode.NAVI) {
             showDialog(Dialog.REROUTE_GUIDE)
             return
         }
         _state.update { it.copy(dialog = Dialog.REROUTING) }
         viewModelScope.launch {
-            // 재탐색을 요청하면 Pleos 내비가 앞으로 나오고, 뒤로 간 앱은 Android가 멈춘다(이벤트를 못 받음). 곧바로 다시 앞으로 온다.
-            launch { delay(1_500); bringToFront() }
-            val n = naviLock.withLock { navi.rerouteFreeRoads() }
+            val n = naviLock.withLock { navi.rerouteFreeRoads(showNavigation) }
             _state.update { it.copy(naviState = n, dialog = Dialog.NONE) }
             recheck(showUnknownPopup = false)
             val r = _state.value.report ?: return@launch
@@ -407,7 +406,7 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
      * 휴대전화에서 저장한 목적지와 경로 옵션을 내비에 적용하고 차량의 현재 시각으로 판정한다(M07 → 차량).
      * 경로 옵션은 네이버 옵션과 가장 가까운 내비 옵션으로 옮긴다(자동차 전용도로 피하기·무료도로 우선 → 무료도로 우선).
      */
-    fun applyPlan() {
+    fun applyPlan(showNavigation: () -> Unit) {
         val s = _state.value
         if (!s.canOperate) return
         val plan = s.accounts.firstOrNull { it.id == s.driver?.id }?.plan ?: return
@@ -418,7 +417,8 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(routeMode = RouteMode.NAVI, naviState = null, plannedDeparture = null) }
         recheck(showUnknownPopup = false)
         log("휴대전화 주행 계획 적용: ${plan.destination.label} · ${plan.optionLabel}", true)
-        viewModelScope.launch { delay(1_500); bringToFront(); onNaviEvent("주행 계획 적용") }
+        showNavigation()
+        onNaviEvent("주행 계획 적용")
     }
 
     fun openTaxiHandoff() {
@@ -448,20 +448,12 @@ class VehicleViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 시연용으로 내비에 목적지를 넣거나 지운다. 결과는 내비 이벤트로 돌아와 자동으로 다시 확인된다. */
-    fun demoDestination(dest: DemoDestination?) {
-        if (dest == null) navi.cancelDemoRoute() else navi.requestRoute(dest.lat, dest.lon, dest.label)
-        viewModelScope.launch { delay(1_500); bringToFront(); onNaviEvent("시연 목적지") }
-    }
-
-    /** 내비가 앞으로 나온 뒤 실버패스 화면을 다시 띄운다(같은 작업을 앞으로 가져오기만 한다). */
-    private fun bringToFront() {
-        val app = getApplication<Application>()
-        runCatching {
-            app.startActivity(
-                android.content.Intent(app, VehicleActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-            )
-        }.onFailure { log("실버패스 화면을 다시 띄우지 못했어요: ${it.message}", false) }
+    fun demoDestination(dest: DemoDestination?, showNavigation: () -> Unit) {
+        if (!_state.value.canOperate) return
+        val requested = if (dest == null) navi.cancelDemoRoute() else navi.requestRoute(dest.lat, dest.lon, dest.label)
+        if (!requested) return
+        showNavigation()
+        onNaviEvent("시연 목적지")
     }
 
     fun setAssumeParked(on: Boolean) = _state.update { it.copy(assumeParked = on) }

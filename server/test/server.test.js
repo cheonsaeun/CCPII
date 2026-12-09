@@ -359,6 +359,38 @@ test('경로 검색은 계정당 10분에 20번까지(네이버 비용 보호), 
   await bad.close();
 });
 
+test('현재 위치 역주소 조회: 좌표 검증과 도로명 응답', async () => {
+  const { createNaver } = require('../src/naver');
+  const queries = [];
+  const naver = createNaver({ proxyUrl: 'http://proxy', fetchImpl: async (url) => {
+    const query = new URL(url);
+    queries.push(query);
+    const results = query.searchParams.get('coords') === '127,37' ? [] : [
+      { name: 'roadaddr', region: { area1: { name: '서울특별시' }, area2: { name: '마포구' }, area3: { name: '신수동' } },
+        land: { name: '백범로', number1: '35' } },
+    ];
+    return { ok: true, json: async () => ({ results }) };
+  } });
+  const { call, close } = await setup({ naver });
+  try {
+    const a = await account(call);
+    const path = '/v1/plan/reverse-geocode';
+    const body = { lat: 37.55, lon: 126.94 };
+    assert.equal((await call('POST', path, { body })).status, 401);
+    assert.equal((await call('POST', path, { token: a.token, body: { lat: 40, lon: 127 } })).status, 400);
+    const found = await call('POST', path, { token: a.token, body });
+    assert.equal(found.status, 200);
+    assert.deepEqual(found.body, { address: '서울특별시 마포구 백범로 35' });
+    assert.equal(queries[0].pathname, '/map-reversegeocode/v2/gc');
+    assert.equal(queries[0].searchParams.get('coords'), '126.94,37.55');
+    assert.equal(queries[0].searchParams.get('orders'), 'roadaddr');
+    assert.deepEqual((await call('POST', path, { token: a.token, body: { lat: 37, lon: 127 } })).body, { address: null });
+    assert.equal(queries.length, 2);
+  } finally {
+    await close();
+  }
+});
+
 test('장소 검색: 제목 태그 제거·좌표 변환·국외 좌표 제외, 한쪽 실패해도 다른 결과 반환', async () => {
   const { plain, createNaver } = require('../src/naver');
   assert.equal(plain('<b>부산역</b> &amp; 광장'), '부산역 & 광장');

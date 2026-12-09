@@ -18,9 +18,6 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven("https://nexus-playground.pleos.ai/repository/maven-releases/")
-        maven("https://repository.map.naver.com/archive/maven") {
-            content { includeGroup("com.naver.maps") }
-        }
     }
 }
 

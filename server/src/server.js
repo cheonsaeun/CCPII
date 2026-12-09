@@ -197,6 +197,27 @@ function createServer({ store, now = () => Date.now(), trustProxy = false, maxAc
         .map(({ address, lat, lon }) => ({ address, lat, lon }));
       return [200, { results }];
     }],
+    ['POST', /^\/v1\/plan\/reverse-geocode$/, async (req) => {
+      const a = authAccount(req);
+      needNaver();
+      limit(`reverse-geo:${a.id}`, 600_000, 30);
+      limit('reverse-geo:all', 3600_000, 1000);
+      const location = coord(await readJson(req), 'location');
+      return [200, { address: await upstream(() => naver.reverseGeocode(location)) }];
+    }],
+    ['POST', /^\/v1\/plan\/static-map$/, async (req) => {
+      const a = authAccount(req);
+      needNaver();
+      limit('static-map:' + a.id, 600_000, 30);
+      limit('static-map:all', 3600_000, 1000);
+      const { latCell, lonCell, zoom, width = 480 } = onlyKeys(await readJson(req), ['latCell', 'lonCell', 'zoom', 'width']);
+      if (![latCell, lonCell, zoom, width].every(Number.isInteger) || zoom < 4 || zoom > 16 ||
+          width < 384 || width > 768 || width % 3 !== 0) {
+        throw new HttpError(400, 'invalid_field', { field: 'viewport' });
+      }
+      const center = coord({ lat: latCell / 100, lon: lonCell / 100 }, 'viewport');
+      return [200, { image: await upstream(() => naver.staticMap(center, zoom, width)) }];
+    }],
     ['POST', /^\/v1\/plan\/routes$/, async (req) => {
       const a = authAccount(req);
       needNaver();

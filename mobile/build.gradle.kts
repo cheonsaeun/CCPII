@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -17,13 +15,6 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.2.0"
-        // 네이버 지도 Client ID는 Git에서 제외한 secrets/naver-map.properties에서 읽는다. 없으면 지도 대신 경로 그림만 보인다.
-        val mapProps = Properties().apply {
-            rootProject.file("secrets/naver-map.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-        }
-        val mapId = mapProps.getProperty("MAP_CLIENT_ID", "")
-        manifestPlaceholders["naverMapClientId"] = mapId
-        buildConfigField("boolean", "HAS_NAVER_MAP", mapId.isNotBlank().toString())
     }
 
     buildTypes {
@@ -41,11 +32,9 @@ android {
     }
     buildFeatures {
         compose = true
-        buildConfig = true
     }
 }
 
 dependencies {
     implementation(project(":core"))
-    implementation(libs.naver.map)
 }

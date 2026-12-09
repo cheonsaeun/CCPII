@@ -111,6 +111,17 @@ class SyncApi(private val baseUrl: String = BuildConfig.SYNC_BASE_URL) {
             j.getJSONArray("results").objects().map { Place(it.getString("address"), it.getDouble("lat"), it.getDouble("lon")) }
         }
 
+    suspend fun reverseGeocode(token: String, lat: Double, lon: Double) =
+        call("POST", "/v1/plan/reverse-geocode", token, JSONObject().put("lat", lat).put("lon", lon)) { j ->
+            if (j.isNull("address")) null else j.getString("address")
+        }
+
+    suspend fun staticRouteMap(token: String, latCell: Int, lonCell: Int, zoom: Int, width: Int) =
+        call(
+            "POST", "/v1/plan/static-map", token,
+            JSONObject().put("latCell", latCell).put("lonCell", lonCell).put("zoom", zoom).put("width", width),
+        ) { it.getString("image") }
+
     suspend fun routes(token: String, start: Place, goal: Place) =
         call(
             "POST", "/v1/plan/routes", token,

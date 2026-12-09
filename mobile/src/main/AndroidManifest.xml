@@ -14,8 +14,6 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SilverPass">
-        <!-- 네이버 지도 SDK Client ID(빌드 시 secrets/naver-map.properties에서 넣음) -->
-        <meta-data android:name="com.naver.maps.map.NCP_KEY_ID" android:value="${naverMapClientId}" />
         <activity
             android:name=".MobileActivity"
             android:exported="true"

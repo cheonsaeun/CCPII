@@ -55,7 +55,7 @@ import com.silverpass.vehicle.VehicleViewModel
 import com.silverpass.vehicle.car.DriveState
 
 @Composable
-fun VehicleApp(vm: VehicleViewModel) {
+fun VehicleApp(vm: VehicleViewModel, showNavigation: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     SilverPassTheme {
         Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.TopCenter) {
@@ -73,7 +73,7 @@ fun VehicleApp(vm: VehicleViewModel) {
                     when (s.screen) {
                         Screen.SELECT_DRIVER -> SelectDriver(s, vm)
                         Screen.PAIRING -> PairingView(s, vm)
-                        Screen.CHECK -> CheckView(s, vm)
+                        Screen.CHECK -> CheckView(s, vm, showNavigation)
                         Screen.TAXI_HANDOFF -> TaxiHandoff(s, vm)
                     }
                 }
@@ -81,7 +81,7 @@ fun VehicleApp(vm: VehicleViewModel) {
                 DemoBar(s) { vm.showDialog(Dialog.DEMO_TOOLS) }
             }
         }
-        Dialogs(s, vm)
+        Dialogs(s, vm, showNavigation)
     }
 }
 
@@ -224,7 +224,7 @@ private fun DriverHeader(d: Driver, vm: VehicleViewModel) {
 }
 
 @Composable
-private fun CheckView(s: UiState, vm: VehicleViewModel) {
+private fun CheckView(s: UiState, vm: VehicleViewModel, showNavigation: () -> Unit) {
     val d = s.driver ?: return
     val r = s.report ?: return
     DriverHeader(d, vm)
@@ -232,7 +232,7 @@ private fun CheckView(s: UiState, vm: VehicleViewModel) {
         Body("서버 연결이 끊겨 마지막 동기화(${hm(s.lastSyncAt)}) 기준 조건으로 확인했어요.", size = 15, color = Sp.Warn)
         Spacer(Modifier.height(8.dp))
     }
-    PlanCard(s, vm)
+    PlanCard(s, vm, showNavigation)
     val quiet = r.of(ConditionKind.QUIET_HOURS)
     val highway = r.of(ConditionKind.HIGHWAY)
     val planned = s.plannedDeparture != null
@@ -288,7 +288,7 @@ private fun CheckView(s: UiState, vm: VehicleViewModel) {
         Spacer(Modifier.height(18.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (highway is ConditionStatus.Applies) {
-                BigButton("일반도로로 다시 찾기", vm::findLocalRoads, primary = true)
+                BigButton("일반도로로 다시 찾기", { vm.findLocalRoads(showNavigation) }, primary = true)
                 if (quiet !is ConditionStatus.Applies) BigButton("할인 받고 택시 이용하기", vm::openTaxiHandoff)
             }
             if (quiet is ConditionStatus.Applies) {
@@ -314,7 +314,7 @@ private fun CheckView(s: UiState, vm: VehicleViewModel) {
 
 /** 휴대전화에서 저장한 목적지와 경로 옵션을 내비에 적용한다. */
 @Composable
-private fun PlanCard(s: UiState, vm: VehicleViewModel) {
+private fun PlanCard(s: UiState, vm: VehicleViewModel, showNavigation: () -> Unit) {
     val plan = s.accounts.firstOrNull { it.id == s.driver?.id }?.plan ?: return
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE8F1FF)).padding(horizontal = 18.dp, vertical = 12.dp),
@@ -328,7 +328,7 @@ private fun PlanCard(s: UiState, vm: VehicleViewModel) {
             )
         }
         Spacer(Modifier.padding(6.dp))
-        BigButton("내비에 적용", vm::applyPlan, Modifier.widthIn(max = 200.dp), primary = true, height = 52.dp, enabled = s.canOperate)
+        BigButton("내비에 적용", { vm.applyPlan(showNavigation) }, Modifier.widthIn(max = 200.dp), primary = true, height = 52.dp, enabled = s.canOperate)
     }
     Spacer(Modifier.height(12.dp))
 }

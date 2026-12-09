@@ -10,7 +10,6 @@ activityCompose = "1.10.1"
 composeBom = "2024.04.01"
 vehicleSdk = "2.3.2"
 naviHelper = "3.0.5"
-naverMap = "3.24.1"
 kotlinReflect = "2.0.0"
 
 [libraries]
@@ -30,7 +29,6 @@ androidx-material3 = { group = "androidx.compose.material3", name = "material3" 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxJunit" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
-naver-map = { module = "com.naver.maps:map-sdk", version.ref = "naverMap" }
 navi-helper = { module = "ai.pleos.playground:NaviHelper", version.ref = "naviHelper" }
 vehicle-sdk = { module = "ai.pleos.playground:Vehicle", version.ref = "vehicleSdk" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlinReflect" }

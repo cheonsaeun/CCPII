@@ -40,7 +40,7 @@ import com.silverpass.vehicle.UiState
 import com.silverpass.vehicle.VehicleViewModel
 
 @Composable
-fun Dialogs(s: UiState, vm: VehicleViewModel) {
+fun Dialogs(s: UiState, vm: VehicleViewModel, showNavigation: () -> Unit) {
     val close = { vm.showDialog(Dialog.NONE) }
     when (s.dialog) {
         Dialog.NONE -> Unit
@@ -102,14 +102,14 @@ fun Dialogs(s: UiState, vm: VehicleViewModel) {
             }
         }
 
-        Dialog.DEMO_TOOLS -> DemoTools(s, vm, close)
+        Dialog.DEMO_TOOLS -> DemoTools(s, vm, close, showNavigation)
     }
 }
 
 /** 시연용 도구: 기준 시각, 테스트 경로, 차량 신호, Vehicle SDK 호출 기록. 사용자 화면이 아니다. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DemoTools(s: UiState, vm: VehicleViewModel, close: () -> Unit) {
+private fun DemoTools(s: UiState, vm: VehicleViewModel, close: () -> Unit, showNavigation: () -> Unit) {
     var custom by remember { mutableStateOf(false) }
     if (custom) {
         TimePickerPopup("기준 시각 고정", s.fixedTime ?: TimeOfDay.of(18, 30), { custom = false }, { vm.setFixedTime(it); custom = false })
@@ -129,8 +129,8 @@ private fun DemoTools(s: UiState, vm: VehicleViewModel, close: () -> Unit) {
         }
         Section("내비 목적지 (시연용으로 내비에 직접 설정)")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DemoDestination.entries.forEach { d -> Chip(d.label, false) { vm.demoDestination(d) } }
-            Chip("목적지 취소", false) { vm.demoDestination(null) }
+            DemoDestination.entries.forEach { d -> Chip(d.label, false) { vm.demoDestination(d, showNavigation) } }
+            Chip("목적지 취소", false) { vm.demoDestination(null, showNavigation) }
         }
         Text(
             when (val n = s.naviState) {

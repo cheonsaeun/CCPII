@@ -20,7 +20,9 @@
         android:theme="@style/Theme.SilverPass">
         <activity
             android:name=".VehicleActivity"
-            android:exported="true">
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:screenOrientation="portrait">
             <!-- 주행 중에도 화면을 띄운다. 주행 중엔 앱이 스스로 조작 없는 요약 화면만 보여 준다(VehicleApp의 DrivingView). -->
             <meta-data android:name="distractionOptimized" android:value="true" />
             <intent-filter>

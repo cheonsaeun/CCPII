@@ -66,11 +66,12 @@ function createNaver({ clientId, clientSecret, searchId, searchSecret, proxyUrl,
   const headers = proxyUrl ? {} : { 'x-ncp-apigw-api-key-id': clientId, 'x-ncp-apigw-api-key': clientSecret };
   const searchBase = proxyUrl || API_HUB;
   const searchHeaders = proxyUrl ? {} : { 'x-ncp-apigw-api-key-id': searchId, 'x-ncp-apigw-api-key': searchSecret };
-  const call = async (path, b = base, h = headers) => {
+  const request = async (path, b = base, h = headers) => {
     const r = await fetchImpl(b + path, { headers: h, signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error(`naver ${r.status}`);
-    return r.json();
+    return r;
   };
+  const call = async (...args) => (await request(...args)).json();
   return {
     enabled,
     /** 장소 이름 검색(NAVER API HUB 검색-지역). 좌표는 WGS84 × 10^7 정수로 온다. */
@@ -90,6 +91,28 @@ function createNaver({ clientId, clientSecret, searchId, searchSecret, proxyUrl,
         lat: Number(a.y),
         lon: Number(a.x),
       }));
+    },
+    async reverseGeocode({ lat, lon }) {
+      const j = await call(`/map-reversegeocode/v2/gc?coords=${lon},${lat}&orders=roadaddr&output=json`);
+      const road = j.results?.find((result) => result.name === 'roadaddr');
+      const land = road?.land;
+      if (!land?.name || !land.number1) return null;
+      const { area1, area2, area3 } = road.region || {};
+      const township = /[읍면]$/.test(area3?.name || '') ? area3.name : '';
+      return [area1?.name, area2?.name, township, land.name, land.number1].filter(Boolean).join(' ');
+    },
+    async staticMap({ lat, lon }, zoom, width) {
+      const r = await request(`/map-static/v2/raster?w=${width}&h=${width / 3}&scale=2&format=png&center=${lon},${lat}&level=${zoom}`);
+      if (!r.headers.get('content-type')?.startsWith('image/png') || !r.body) throw new Error('naver static map format');
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of r.body) {
+        size += chunk.byteLength;
+        if (size > 768 * 1024) throw new Error('naver static map size');
+        chunks.push(chunk);
+      }
+      if (size === 0) throw new Error('naver static map empty');
+      return Buffer.concat(chunks, size).toString('base64');
     },
     async routes(start, goal) {
       const opt = OPTIONS.map((o) => o.id).join(':');
